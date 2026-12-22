@@ -15,7 +15,8 @@
     <h1 class="text-3xl font-bold text-indigo-600 mb-6">TaskLite</h1>
 
     <!-- Task entry form -->
-    <div class="flex gap-2 mb-6">
+    <div class="flex flex-col sm:flex-row gap-2 mb-6">
+      <label for="task-input" class="sr-only">New task</label>
       <input
         id="task-input"
         type="text"
@@ -26,10 +27,24 @@
       <button
         id="add-button"
         type="button"
-        class="rounded-lg bg-indigo-600 px-5 py-2 font-semibold text-white hover:bg-indigo-700 transition"
+        class="min-h-[40px] rounded-lg bg-indigo-600 px-5 py-2 font-semibold text-white hover:bg-indigo-700 transition focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
       >
         Add Task
       </button>
+    </div>
+
+    <!-- Status filter -->
+    <div class="mb-3 flex items-center gap-3">
+      <label for="status-filter" class="text-sm text-slate-600">Filter</label>
+      <select
+        id="status-filter"
+        class="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      >
+        <option value="All">All</option>
+        <option value="Open">Open</option>
+        <option value="In Progress">In Progress</option>
+        <option value="Done">Done</option>
+      </select>
     </div>
 
     <!-- Task table -->
@@ -38,50 +53,237 @@
         <thead class="bg-slate-50 text-sm uppercase text-slate-500">
           <tr>
             <th class="px-4 py-3">Task</th>
-            <th class="px-4 py-3 w-32">Status</th>
+            <th class="px-4 py-3 w-40">Status</th>
+            <th class="px-4 py-3 w-48">Actions</th>
           </tr>
         </thead>
         <tbody id="task-body" class="divide-y divide-slate-100"></tbody>
       </table>
-      <p id="empty-message" class="p-6 text-center text-slate-400 hidden">No tasks yet. Add one above!</p>
+      <p id="empty-message" aria-live="polite" class="hidden p-6 text-center text-slate-400"></p>
     </div>
   </main>
 
   <script>
-    // localStorage key used to persist tasks between page refreshes
+    // ---------------------------------------------------------------
+    // Constants
+    // ---------------------------------------------------------------
+    // localStorage keys: full task list, and (optionally) the selected filter
     const STORAGE_KEY = 'tasklite.tasks';
+    const FILTER_KEY = 'tasklite.filter';
+
+    const STATUSES = ['Open', 'In Progress', 'Done'];
+    const DEFAULT_STATUS = 'Open';
+    const FILTERS = ['All', ...STATUSES];
+
+    // Distinct colors per status so they can be told apart visually
+    const STATUS_STYLES = {
+      'Open':        'bg-emerald-100 text-emerald-700',
+      'In Progress': 'bg-amber-100 text-amber-700',
+      'Done':        'bg-slate-200 text-slate-600',
+    };
+
+    const MSG_NO_TASKS = 'No tasks yet. Add one above!';
+    const MSG_NO_MATCH = 'No tasks match this filter.';
 
     const input = document.getElementById('task-input');
     const addButton = document.getElementById('add-button');
+    const filterSelect = document.getElementById('status-filter');
     const tbody = document.getElementById('task-body');
     const emptyMessage = document.getElementById('empty-message');
 
-    // Load saved tasks from localStorage (empty list if none, corrupted, or storage is blocked)
+    // ---------------------------------------------------------------
+    // Helpers
+    // ---------------------------------------------------------------
+    // Collision-safe id (crypto.randomUUID where available, otherwise time + random)
+    function generateId() {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+      }
+      return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    }
+
+    // ---------------------------------------------------------------
+    // Persistence (storage can be blocked; the in-memory state keeps the app working)
+    // ---------------------------------------------------------------
+    // Load saved tasks and normalize them: drop invalid entries, repair missing/legacy id and status
     function loadTasks() {
+      let raw;
       try {
-        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+        raw = JSON.parse(localStorage.getItem(STORAGE_KEY));
       } catch (error) {
         return [];
       }
+      if (!Array.isArray(raw)) return [];
+
+      const seenIds = new Set();
+      let changed = false;
+      const normalized = [];
+
+      raw.forEach((item) => {
+        if (!item || typeof item !== 'object' || typeof item.name !== 'string') {
+          changed = true;
+          return;
+        }
+
+        let id = item.id;
+        if (typeof id === 'number' && Number.isFinite(id)) id = String(id); // legacy numeric ids
+        if (typeof id !== 'string' || id === '' || seenIds.has(id)) {
+          id = generateId();
+          changed = true;
+        } else if (id !== item.id) {
+          changed = true;
+        }
+        seenIds.add(id);
+
+        let status = item.status;
+        if (!STATUSES.includes(status)) {
+          status = DEFAULT_STATUS;
+          changed = true;
+        }
+
+        normalized.push({ id, name: item.name, status });
+      });
+
+      // Persist repaired data so generated ids stay stable across reloads
+      if (changed) saveTasks(normalized);
+      return normalized;
     }
 
-    // Storage can be blocked by browser settings; the in-memory list keeps the app working
-    function saveTasks(tasks) {
+    // Always saves the FULL list, never the filtered view
+    function saveTasks(list) {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
       } catch (error) {
         console.warn('Could not save tasks to localStorage:', error);
       }
     }
 
-    let tasks = loadTasks();
+    // Stored filter; falls back to "All" if missing, invalid, or storage is blocked
+    function loadFilter() {
+      try {
+        const stored = localStorage.getItem(FILTER_KEY);
+        return FILTERS.includes(stored) ? stored : 'All';
+      } catch (error) {
+        return 'All';
+      }
+    }
 
-    // Render all tasks into the table
-    function renderTasks(tasks) {
-      tbody.innerHTML = '';
-      emptyMessage.classList.toggle('hidden', tasks.length > 0);
+    function saveFilter(value) {
+      try {
+        localStorage.setItem(FILTER_KEY, value);
+      } catch (error) {
+        console.warn('Could not save filter to localStorage:', error);
+      }
+    }
 
-      tasks.forEach((task) => {
+    // ---------------------------------------------------------------
+    // State
+    // ---------------------------------------------------------------
+    let tasks = loadTasks();           // source of truth: the full list
+    let currentFilter = loadFilter();  // view-only filter
+    let pendingDeleteId = null;        // id of the row showing Confirm / Cancel (at most one)
+    let focusRequest = null;           // { action, id, fallback } focus target applied after the next render
+
+    // Filtering exists only here; it never mutates `tasks` or storage
+    function getVisibleTasks() {
+      return currentFilter === 'All'
+        ? tasks
+        : tasks.filter((task) => task.status === currentFilter);
+    }
+
+    // ---------------------------------------------------------------
+    // Rendering
+    // ---------------------------------------------------------------
+    function createButton(label, action, id, className, ariaLabel) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.dataset.action = action;
+      button.dataset.id = id;
+      button.className =
+        'min-h-[40px] min-w-[40px] rounded-lg px-3 py-1 text-sm font-semibold transition ' +
+        'focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 ' + className;
+      if (ariaLabel) button.setAttribute('aria-label', ariaLabel);
+      return button;
+    }
+
+    function createStatusSelect(task) {
+      const select = document.createElement('select');
+      select.dataset.action = 'status';
+      select.dataset.id = task.id;
+      select.setAttribute('aria-label', 'Status for task: ' + task.name);
+      select.className =
+        'min-h-[40px] rounded-full px-3 py-1 text-xs font-semibold ' +
+        'focus:outline-none focus:ring-2 focus:ring-indigo-500 ' + STATUS_STYLES[task.status];
+
+      STATUSES.forEach((status) => {
+        const option = document.createElement('option');
+        option.value = status;
+        option.textContent = status;
+        select.appendChild(option);
+      });
+      select.value = task.status;
+      return select;
+    }
+
+    function createActionsCell(task) {
+      const cell = document.createElement('td');
+      cell.className = 'px-4 py-3';
+
+      if (task.id === pendingDeleteId) {
+        // Confirm mode: prompt names the task (textContent, never innerHTML)
+        const wrapper = document.createElement('div');
+        wrapper.className = 'flex flex-col gap-2';
+        wrapper.setAttribute('role', 'group');
+
+        const prompt = document.createElement('span');
+        prompt.className = 'text-sm text-slate-700';
+        prompt.textContent = 'Delete "' + task.name + '"?';
+        wrapper.setAttribute('aria-label', 'Confirm deletion of task: ' + task.name);
+
+        const buttons = document.createElement('div');
+        buttons.className = 'flex flex-wrap gap-2';
+        buttons.append(
+          createButton('Confirm', 'confirm-delete', task.id, 'bg-red-600 text-white hover:bg-red-700'),
+          createButton('Cancel', 'cancel-delete', task.id, 'bg-slate-200 text-slate-700 hover:bg-slate-300')
+        );
+
+        wrapper.append(prompt, buttons);
+        cell.appendChild(wrapper);
+      } else {
+        cell.appendChild(
+          createButton(
+            'Delete', 'delete', task.id,
+            'bg-red-50 text-red-700 hover:bg-red-100',
+            'Delete task: ' + task.name
+          )
+        );
+      }
+      return cell;
+    }
+
+    // Apply a queued focus request (must run after the DOM has been rebuilt)
+    function applyFocusRequest() {
+      if (!focusRequest) return;
+      const { action, id, fallback } = focusRequest;
+      focusRequest = null;
+
+      const target = Array.from(tbody.querySelectorAll('[data-action]')).find(
+        (el) => el.dataset.action === action && el.dataset.id === id
+      );
+      if (target) {
+        target.focus();
+      } else if (fallback) {
+        fallback.focus();
+      }
+    }
+
+    // Rebuild the table from the visible tasks and update the empty state
+    function render() {
+      const visible = getVisibleTasks();
+      tbody.textContent = '';
+
+      visible.forEach((task) => {
         const row = document.createElement('tr');
 
         // textContent is used so user input is never interpreted as HTML
@@ -91,16 +293,30 @@
 
         const statusCell = document.createElement('td');
         statusCell.className = 'px-4 py-3';
-        const badge = document.createElement('span');
-        badge.className = 'inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700';
-        badge.textContent = task.status;
-        statusCell.appendChild(badge);
+        statusCell.appendChild(createStatusSelect(task));
 
-        row.append(nameCell, statusCell);
+        row.append(nameCell, statusCell, createActionsCell(task));
         tbody.appendChild(row);
       });
+
+      // Empty-state rules: no tasks at all vs. no tasks matching the filter
+      if (tasks.length === 0) {
+        emptyMessage.textContent = MSG_NO_TASKS;
+        emptyMessage.classList.remove('hidden');
+      } else if (visible.length === 0) {
+        emptyMessage.textContent = MSG_NO_MATCH;
+        emptyMessage.classList.remove('hidden');
+      } else {
+        emptyMessage.textContent = '';
+        emptyMessage.classList.add('hidden');
+      }
+
+      applyFocusRequest();
     }
 
+    // ---------------------------------------------------------------
+    // Actions (always operate on the full `tasks` array)
+    // ---------------------------------------------------------------
     // Add a new task with the default "Open" status, then save and re-render
     function addTask() {
       const name = input.value.trim();
@@ -109,22 +325,94 @@
         return;
       }
 
-      tasks.push({ id: Date.now(), name, status: 'Open' });
+      tasks.push({ id: generateId(), name, status: DEFAULT_STATUS });
       saveTasks(tasks);
 
-      renderTasks(tasks);
+      render(); // the new task stays hidden if the filter excludes "Open"
       input.value = '';
       input.focus();
     }
 
-    // Trigger addTask on button click and on Enter key press
+    function updateStatus(id, newStatus) {
+      if (!STATUSES.includes(newStatus)) return;
+      const task = tasks.find((t) => t.id === id);
+      if (!task) return;
+
+      task.status = newStatus;
+      saveTasks(tasks);
+      pendingDeleteId = null;
+      focusRequest = { action: 'status', id, fallback: filterSelect }; // row may vanish under a filter
+      render();
+    }
+
+    function requestDelete(id) {
+      pendingDeleteId = id;
+      focusRequest = { action: 'cancel-delete', id }; // safe default
+      render();
+    }
+
+    function cancelDelete() {
+      if (pendingDeleteId === null) return;
+      const id = pendingDeleteId;
+      pendingDeleteId = null;
+      focusRequest = { action: 'delete', id, fallback: filterSelect };
+      render();
+    }
+
+    function deleteTask(id) {
+      tasks = tasks.filter((task) => task.id !== id); // by id, so duplicate names are safe
+      saveTasks(tasks);
+      pendingDeleteId = null;
+      focusRequest = { fallback: tasks.length ? filterSelect : input }; // the row is gone
+      render(); // currentFilter is left unchanged
+    }
+
+    function setFilter(value) {
+      currentFilter = FILTERS.includes(value) ? value : 'All';
+      filterSelect.value = currentFilter;
+      pendingDeleteId = null; // avoid a confirm row that is no longer in view
+      saveFilter(currentFilter);
+      render();
+    }
+
+    // ---------------------------------------------------------------
+    // Event wiring
+    // ---------------------------------------------------------------
     addButton.addEventListener('click', addTask);
     input.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') addTask();
     });
 
-    // Initial render on page load
-    renderTasks(tasks);
+    // One delegated click listener for Delete / Confirm / Cancel
+    tbody.addEventListener('click', (event) => {
+      const target = event.target.closest('[data-action]');
+      if (!target || !tbody.contains(target)) return;
+      const { action, id } = target.dataset;
+
+      if (action === 'delete') requestDelete(id);
+      else if (action === 'confirm-delete') deleteTask(id);
+      else if (action === 'cancel-delete') cancelDelete();
+    });
+
+    // One delegated change listener for per-row status selects
+    tbody.addEventListener('change', (event) => {
+      const target = event.target.closest('[data-action="status"]');
+      if (!target) return;
+      updateStatus(target.dataset.id, target.value);
+    });
+
+    filterSelect.addEventListener('change', () => setFilter(filterSelect.value));
+
+    // Esc cancels a pending delete confirmation
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && pendingDeleteId !== null) cancelDelete();
+    });
+
+    // ---------------------------------------------------------------
+    // Initial render
+    // ---------------------------------------------------------------
+    filterSelect.value = currentFilter;
+    render();
   </script>
 </body>
 </html>
