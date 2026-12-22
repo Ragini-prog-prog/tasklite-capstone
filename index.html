@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TaskLite</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Keeps the table rows readable on narrow screens */
+    td, th { word-break: break-word; }
+  </style>
+</head>
+<body class="bg-slate-100 min-h-screen text-slate-800">
+  <main class="max-w-2xl mx-auto px-4 py-10">
+    <h1 class="text-3xl font-bold text-indigo-600 mb-6">TaskLite</h1>
+
+    <!-- Task entry form -->
+    <div class="flex gap-2 mb-6">
+      <input
+        id="task-input"
+        type="text"
+        placeholder="What needs to be done?"
+        autocomplete="off"
+        class="flex-1 rounded-lg border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      >
+      <button
+        id="add-button"
+        type="button"
+        class="rounded-lg bg-indigo-600 px-5 py-2 font-semibold text-white hover:bg-indigo-700 transition"
+      >
+        Add Task
+      </button>
+    </div>
+
+    <!-- Task table -->
+    <div class="overflow-hidden rounded-xl bg-white shadow">
+      <table class="w-full text-left">
+        <thead class="bg-slate-50 text-sm uppercase text-slate-500">
+          <tr>
+            <th class="px-4 py-3">Task</th>
+            <th class="px-4 py-3 w-32">Status</th>
+          </tr>
+        </thead>
+        <tbody id="task-body" class="divide-y divide-slate-100"></tbody>
+      </table>
+      <p id="empty-message" class="p-6 text-center text-slate-400 hidden">No tasks yet. Add one above!</p>
+    </div>
+  </main>
+
+  <script>
+    // localStorage key used to persist tasks between page refreshes
+    const STORAGE_KEY = 'tasklite.tasks';
+
+    const input = document.getElementById('task-input');
+    const addButton = document.getElementById('add-button');
+    const tbody = document.getElementById('task-body');
+    const emptyMessage = document.getElementById('empty-message');
+
+    // Load saved tasks from localStorage (empty list if none, corrupted, or storage is blocked)
+    function loadTasks() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+      } catch (error) {
+        return [];
+      }
+    }
+
+    // Storage can be blocked by browser settings; the in-memory list keeps the app working
+    function saveTasks(tasks) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+      } catch (error) {
+        console.warn('Could not save tasks to localStorage:', error);
+      }
+    }
+
+    let tasks = loadTasks();
+
+    // Render all tasks into the table
+    function renderTasks(tasks) {
+      tbody.innerHTML = '';
+      emptyMessage.classList.toggle('hidden', tasks.length > 0);
+
+      tasks.forEach((task) => {
+        const row = document.createElement('tr');
+
+        // textContent is used so user input is never interpreted as HTML
+        const nameCell = document.createElement('td');
+        nameCell.className = 'px-4 py-3';
+        nameCell.textContent = task.name;
+
+        const statusCell = document.createElement('td');
+        statusCell.className = 'px-4 py-3';
+        const badge = document.createElement('span');
+        badge.className = 'inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700';
+        badge.textContent = task.status;
+        statusCell.appendChild(badge);
+
+        row.append(nameCell, statusCell);
+        tbody.appendChild(row);
+      });
+    }
+
+    // Add a new task with the default "Open" status, then save and re-render
+    function addTask() {
+      const name = input.value.trim();
+      if (!name) {
+        input.focus();
+        return;
+      }
+
+      tasks.push({ id: Date.now(), name, status: 'Open' });
+      saveTasks(tasks);
+
+      renderTasks(tasks);
+      input.value = '';
+      input.focus();
+    }
+
+    // Trigger addTask on button click and on Enter key press
+    addButton.addEventListener('click', addTask);
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') addTask();
+    });
+
+    // Initial render on page load
+    renderTasks(tasks);
+  </script>
+</body>
+</html>
