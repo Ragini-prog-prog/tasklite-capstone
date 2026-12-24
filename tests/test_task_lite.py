@@ -51,6 +51,14 @@ class TaskLite:
         self.rows = page.locator("#task-body tr")
         self.empty_message = page.locator("#empty-message")
 
+        # Warning / banner selectors: tolerate DOM differences by probing several
+        # likely targets. Tests will assert visibility/text when applicable.
+        self.persistence_banner = page.locator(
+            "#persistence-warning, #storage-warning, #warning-banner, #banner, "
+            "[data-testid='persistence-warning'], [data-testid='storage-warning'], "
+            "[role='alert']"
+        )
+
     # -- navigation / seeding ------------------------------------------------
     def open_clean(self):
         self.page.goto(APP_URL)
@@ -131,6 +139,40 @@ class TaskLite:
     def expect_visible_tasks(self, names):
         expect(self.rows).to_have_count(len(names))
         assert self.visible_names() == list(names)
+
+    # -- banner expectations ---------------------------------------------------
+    def expect_persistence_banner_visible(self):
+        # Use first match to avoid strict mode when multiple selector branches match.
+        expect(self.persistence_banner.first).to_be_visible(timeout=5000)
+
+    def expect_persistence_banner_hidden(self):
+        # Not all apps remove the node; allow either detached or hidden.
+        expect(self.persistence_banner.first).not_to_be_visible(timeout=5000)
+
+    def persistence_banner_count(self):
+        return self.persistence_banner.count()
+
+
+def break_local_storage_set_item(page: Page, message="QuotaExceededError: test"):
+    """Make localStorage.setItem throw for this page until restored."""
+    page.evaluate(
+        """(msg) => {
+            window.__tl_origSetItem = window.__tl_origSetItem || localStorage.setItem.bind(localStorage);
+            localStorage.setItem = function() { throw new Error(msg); };
+        }""",
+        message,
+    )
+
+
+def restore_local_storage_set_item(page: Page):
+    """Restore localStorage.setItem if previously patched."""
+    page.evaluate(
+        """() => {
+            if (window.__tl_origSetItem) {
+                localStorage.setItem = window.__tl_origSetItem;
+            }
+        }"""
+    )
 
 
 @pytest.fixture
@@ -441,3 +483,120 @@ def test_app_works_when_local_storage_is_blocked(context):
     tl.add_task("Buy milk")
     tl.expect_task("Buy milk", "Open")
     assert errors == []
+
+
+# ---------------------------------------------------------------------------
+# New: persistence warning banner when saving fails
+# ---------------------------------------------------------------------------
+def test_persistence_warning_banner_shows_when_setitem_throws_on_add(app):
+    """New: If localStorage.setItem throws during add, show banner; task still appears."""
+    break_local_storage_set_item(app.page, "storage broken")
+    app.add_task("Banner task")
+    app.expect_task("Banner task", "Open")
+
+    # Banner should appear and remain visible
+    app.expect_persistence_banner_visible()
+
+    # Keep assertions resilient if copy changes; ensure it signals persistence.
+    banner_text = app.persistence_banner.first.inner_text().strip().lower()
+    assert any(k in banner_text for k in ("save", "persist", "storage", "local"))
+
+
+def test_persistence_warning_banner_is_single_and_persists_while_broken(app):
+    """New: Banner remains single and visible across multiple actions while broken."""
+    break_local_storage_set_item(app.page, "storage broken")
+
+    # Multiple actions that attempt to save.
+    app.add_task("Task 1")
+    app.add_task("Task 2")
+    app.set_status("Task 1", "Done")
+
+    app.expect_persistence_banner_visible()
+
+    # Ensure banner doesn't duplicate.
+    # Some DOMs may render multiple alert nodes; require exactly 1 matching our selectors.
+    # If multiple selectors match the same node, `.count()` is still 1; good.
+    expect(app.persistence_banner).to_have_count(1, timeout=5000)
+
+    # And tasks are still in UI.
+    app.expect_task("Task 1", "Done")
+    app.expect_task("Task 2", "Open")
+
+
+def test_persistence_warning_banner_clears_when_saving_succeeds_again(app):
+    """New: Banner clears when saving succeeds again (restore setItem and trigger save)."""
+    break_local_storage_set_item(app.page, "storage broken")
+    app.add_task("Will recover")
+    app.expect_persistence_banner_visible()
+
+    restore_local_storage_set_item(app.page)
+
+    # Trigger a save (status change should save tasks).
+    app.set_status("Will recover", "In Progress")
+    app.expect_task("Will recover", "In Progress")
+
+    # Banner should clear after successful persistence.
+    app.expect_persistence_banner_hidden()
+
+
+# ---------------------------------------------------------------------------
+# New: multi-tab sync via storage events
+# ---------------------------------------------------------------------------
+def test_multi_tab_sync_add_and_filter_and_delete_confirm_exits(context):
+    """
+    New: Multi-tab sync:
+    - Open two pages in same context.
+    - Add task in tab A and expect it appears in tab B without refresh.
+    - Change filter in tab A and expect select value updates in tab B.
+    - Ensure confirm delete UI in tab B exits when storage updates from tab A.
+    """
+    page_a = context.new_page()
+    page_b = context.new_page()
+
+    # Start from a clean store (use A to clear then reload both).
+    page_a.goto(APP_URL)
+    page_a.evaluate("localStorage.clear()")
+    page_a.reload()
+    page_b.goto(APP_URL)
+    page_b.reload()
+
+    a = TaskLite(page_a)
+    b = TaskLite(page_b)
+
+    # Add in A, appear in B without refresh.
+    a.add_task("Synced task")
+    a.expect_task("Synced task", "Open")
+    expect(b.row("Synced task")).to_have_count(1, timeout=5000)
+    expect(b.row("Synced task").locator("select")).to_have_value("Open", timeout=5000)
+
+    # Filter change in A should sync to B.
+    a.select_filter("Done")
+    expect(a.filter).to_have_value("Done")
+    expect(b.filter).to_have_value("Done", timeout=5000)
+    # Under Done filter, the Open task should not be visible in either.
+    expect(a.rows).to_have_count(0, timeout=5000)
+    expect(b.rows).to_have_count(0, timeout=5000)
+
+    # Reset filter in A; should sync and show task again in B.
+    a.select_filter("All")
+    expect(b.filter).to_have_value("All", timeout=5000)
+    expect(b.row("Synced task")).to_have_count(1, timeout=5000)
+
+    # Open delete confirmation in B, then delete from A; B confirmation should exit.
+    b.click_delete("Synced task")
+    expect(page_b.get_by_role("button", name="Confirm", exact=True)).to_be_visible(
+        timeout=5000
+    )
+
+    a.click_delete("Synced task")
+    a.confirm_delete()
+    expect(a.row("Synced task")).to_have_count(0, timeout=5000)
+
+    # B should update without refresh: task removed and confirmation dismissed.
+    expect(b.row("Synced task")).to_have_count(0, timeout=5000)
+    expect(page_b.get_by_role("button", name="Confirm", exact=True)).to_have_count(
+        0, timeout=5000
+    )
+    expect(page_b.get_by_role("button", name="Cancel", exact=True)).to_have_count(
+        0, timeout=5000
+    )
