@@ -1,9 +1,10 @@
 import { test, expect, Page, BrowserContext } from '@playwright/test';
 
-const APP_URL = process.env.APP_URL || 'http://localhost:3000';
+const APP_URL = process.env.APP_URL;
 
 async function gotoApp(page: Page) {
-  await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+  // Prefer Playwright config baseURL; allow override via APP_URL for CI.
+  await page.goto(APP_URL ?? '/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: 'TaskLite' })).toBeVisible();
 }
 
@@ -21,7 +22,7 @@ function locators(page: Page) {
   return {
     input: page.getByPlaceholder('What needs to be done?'),
     addBtn: page.getByRole('button', { name: 'Add Task' }),
-    filter: page.getByLabel('Filter tasks'),
+    filter: page.getByLabel('Filter'),
     warning: page.locator('#persistence-warning'),
   };
 }
@@ -112,15 +113,26 @@ test.describe('EPMCDMETST-83634 – persistence warning banner + multi-tab sync'
     await gotoApp(pageA);
     await gotoApp(pageB);
 
-    // Ensure we have at least one active and one completed task.
-    await addTask(pageA, 'To Complete');
-    await pageA.getByRole('checkbox', { name: 'Toggle status for To Complete' }).check();
+    // Seed tasks in A: one Done, one Open.
+    await addTask(pageA, 'Done Task');
+    await pageA
+      .getByLabel('Status for task: Done Task')
+      .selectOption('Done');
+
+    await addTask(pageA, 'Open Task');
+    await pageA
+      .getByLabel('Status for task: Open Task')
+      .selectOption('Open');
 
     // Change filter in A and expect B to update.
     const uiA = locators(pageA);
-    await uiA.filter.selectOption('Completed');
+    await uiA.filter.selectOption('Done');
 
-    await waitForFilterValue(pageB, 'Completed');
+    await waitForFilterValue(pageB, 'Done');
+
+    // And B should only show the Done task.
+    await expect(pageB.getByText('Done Task', { exact: true })).toBeVisible();
+    await expect(pageB.getByText('Open Task', { exact: true })).toBeHidden();
 
     await context.close();
   });
@@ -137,16 +149,19 @@ test.describe('EPMCDMETST-83634 – persistence warning banner + multi-tab sync'
     await waitForTaskVisible(pageB, 'Delete Me');
 
     // In page B, start delete confirmation.
-    await pageB.getByRole('button', { name: 'Delete Delete Me' }).click();
-    await expect(pageB.getByText('Confirm delete?', { exact: true })).toBeVisible();
+    await pageB.getByRole('button', { name: 'Delete task: Delete Me' }).click();
+    await expect(pageB.getByText('Delete "Delete Me"?', { exact: true })).toBeVisible();
 
     // In page A, delete the task.
-    await pageA.getByRole('button', { name: 'Delete Delete Me' }).click();
-    await pageA.getByRole('button', { name: 'Yes' }).click();
+    await pageA.getByRole('button', { name: 'Delete task: Delete Me' }).click();
+    await pageA.getByRole('button', { name: 'Confirm' }).click();
 
     // Page B should update: task disappears and confirm UI should also disappear.
     await expect(pageB.getByText('Delete Me', { exact: true })).toBeHidden();
-    await expect(pageB.getByText('Confirm delete?', { exact: true })).toBeHidden();
+    await expect(pageB.getByText('Delete "Delete Me"?', { exact: true })).toBeHidden();
+
+    // And B should show empty state.
+    await expect(pageB.getByText('No tasks yet', { exact: true })).toBeVisible();
 
     await context.close();
   });
