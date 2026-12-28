@@ -384,49 +384,58 @@ Feature: TaskLite - task management, deletion and status filtering
     And tab 2 shows the empty message is "No tasks yet. Add one above!"
 
   # ---------------------------------------------------------------
-  # EPIC EPMCDMETST-83634: Persistence warning + multi-tab sync
+  # EPIC EPMCDMETST-83634: Persistence warning + multi-tab sync (additional coverage)
   # ---------------------------------------------------------------
 
-  @epmcdmetst-83634 @persistence-warning @persistence @negative @banner
-  Scenario: A persistence warning banner appears when localStorage write fails after adding a task
+  @epmcdmetst-83634 @persistence @negative @banner
+  Scenario: When localStorage writes fail, the app continues in-memory and keeps the warning banner visible
     Given localStorage writes fail
     When I add the task "Buy milk"
     Then a persistence warning banner is shown
     And the task list contains "Buy milk" with status "Open"
+    When I refresh the page
+    Then the task list is empty
+    And the empty message is "No tasks yet. Add one above!"
 
-  @epmcdmetst-83634 @persistence-warning @persistence @negative @banner
-  Scenario: The persistence warning banner clears after persistence recovers and a subsequent successful save
+  @epmcdmetst-83634 @persistence @negative @banner
+  Scenario: After localStorage recovers, a subsequent successful save persists in-memory tasks and hides the warning banner
     Given localStorage writes fail
     When I add the task "Buy milk"
     Then a persistence warning banner is shown
+    And the task list contains "Buy milk" with status "Open"
     Given localStorage writes succeed
     When I add the task "Pay rent"
     Then the persistence warning banner is hidden
-    And the stored data contains "Pay rent" with status "Open"
+    And the stored data still contains 2 tasks
+    When I refresh the page
+    Then the task list contains "Buy milk" with status "Open"
+    And the task list contains "Pay rent" with status "Open"
 
-  @epmcdmetst-83634 @multitab-sync @persistence @multitab
-  Scenario: Multi-tab: adding a task in Tab A updates Tab B (storage event sync)
+  @epmcdmetst-83634 @persistence @multitab
+  Scenario: Multi-tab: updating a task status in Tab A updates Tab B via the storage event
     Given I have TaskLite open in two tabs
     And the following tasks exist in tab 1:
       | name     | status |
       | Buy milk | Open   |
-    When tab 1 adds the task "Pay rent"
-    Then tab 2 shows the task list contains "Pay rent" with status "Open"
-    And tab 2 shows the task list contains "Buy milk" with status "Open"
+    And tab 2 is showing the task list contains "Buy milk" with status "Open"
+    When tab 1 changes the status of "Buy milk" to "Done"
+    Then tab 2 shows the task list contains "Buy milk" with status "Done"
 
-  @epmcdmetst-83634 @multitab-sync @filter @persistence @multitab
-  Scenario: Multi-tab: changing filter in Tab A updates Tab B
+  @epmcdmetst-83634 @filter @persistence @multitab
+  Scenario: Multi-tab: selecting All in Tab A resets the filter in Tab B
     Given I have TaskLite open in two tabs
     And the following tasks exist in tab 1:
       | name     | status |
       | Buy milk | Open   |
       | Walk dog | Done   |
-    When tab 1 selects the "Done" filter
-    Then tab 2 shows the selected filter is "Done"
-    And tab 2 shows the visible tasks are "Walk dog"
+    And tab 1 selects the "Done" filter
+    And tab 2 is showing the selected filter is "Done"
+    When tab 1 selects the "All" filter
+    Then tab 2 shows the selected filter is "All"
+    And tab 2 shows the visible tasks are "Buy milk, Walk dog"
 
-  @epmcdmetst-83634 @multitab-sync @deletion @persistence @multitab
-  Scenario: Multi-tab: deleting a task in Tab A updates Tab B
+  @epmcdmetst-83634 @deletion @persistence @multitab @keyboard
+  Scenario: Multi-tab: if Tab B is showing delete confirmation and Tab A deletes a different task, Tab B confirmation remains open
     Given I have TaskLite open in two tabs
     And the following tasks exist in tab 1:
       | name     | status |
@@ -434,20 +443,9 @@ Feature: TaskLite - task management, deletion and status filtering
       | Pay rent | Open   |
     And tab 2 is showing the task list contains "Buy milk" with status "Open"
     And tab 2 is showing the task list contains "Pay rent" with status "Open"
-    When tab 1 deletes the task "Buy milk"
-    Then tab 2 shows the task list does not contain "Buy milk"
-    And tab 2 shows the task list contains "Pay rent" with status "Open"
-
-  @epmcdmetst-83634 @multitab-sync @deletion @multitab @keyboard
-  Scenario: Multi-tab: if Tab B is showing delete confirmation, and Tab A deletes that task, Tab B closes the confirm UI
-    Given I have TaskLite open in two tabs
-    And the following tasks exist in tab 1:
-      | name     | status |
-      | Buy milk | Open   |
-    And tab 2 is showing the task list contains "Buy milk" with status "Open"
     When tab 2 clicks Delete on "Buy milk"
     Then tab 2 shows a confirmation prompt reads 'Delete "Buy milk"?'
-    When tab 1 deletes the task "Buy milk"
-    Then tab 2 shows the confirmation prompt is not shown
-    And tab 2 shows the task list does not contain "Buy milk"
-    And tab 2 shows the empty message is "No tasks yet. Add one above!"
+    When tab 1 deletes the task "Pay rent"
+    Then tab 2 shows a confirmation prompt reads 'Delete "Buy milk"?'
+    And tab 2 shows the task list does not contain "Pay rent"
+    And tab 2 shows the task list contains "Buy milk" with status "Open"
