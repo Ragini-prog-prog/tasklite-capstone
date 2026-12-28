@@ -7,10 +7,20 @@ async function gotoApp(page: Page) {
   await expect(page.getByRole('heading', { name: 'TaskLite' })).toBeVisible();
 }
 
+async function waitForTaskVisible(page: Page, name: string) {
+  // Storage-event-driven updates are async; poll until rendered.
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+}
+
+async function waitForFilterValue(page: Page, value: string) {
+  const ui = locators(page);
+  await expect(ui.filter).toHaveValue(value);
+}
+
 function locators(page: Page) {
   return {
-    input: page.getByPlaceholder('Add a new task'),
-    addBtn: page.getByRole('button', { name: 'Add' }),
+    input: page.getByPlaceholder('What needs to be done?'),
+    addBtn: page.getByRole('button', { name: 'Add Task' }),
     filter: page.getByLabel('Filter tasks'),
     warning: page.locator('#persistence-warning'),
   };
@@ -20,7 +30,7 @@ async function addTask(page: Page, name: string) {
   const ui = locators(page);
   await ui.input.fill(name);
   await ui.addBtn.click();
-  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await waitForTaskVisible(page, name);
 }
 
 async function setLocalStorageSetItemToFail(page: Page) {
@@ -46,6 +56,7 @@ async function restoreLocalStorageSetItem(page: Page) {
 
 test.describe('EPMCDMETST-83634 – persistence warning banner + multi-tab sync', () => {
   test('shows persistence warning when localStorage write fails and remains usable in-session', async ({ page }) => {
+    // Must register init script BEFORE navigation so it applies to app boot.
     await setLocalStorageSetItemToFail(page);
     await gotoApp(page);
 
@@ -53,14 +64,15 @@ test.describe('EPMCDMETST-83634 – persistence warning banner + multi-tab sync'
 
     const ui = locators(page);
     await expect(ui.warning).toBeVisible();
-    await expect(ui.warning).toContainText('Data may not persist');
+    await expect(ui.warning).toContainText('Changes may not be saved');
 
     // App remains usable: can add another task even though persistence is failing.
     await addTask(page, 'Another Task');
-    await expect(page.getByText('Another Task', { exact: true })).toBeVisible();
+    await waitForTaskVisible(page, 'Another Task');
   });
 
   test('clears persistence warning after storage recovers on subsequent save', async ({ page }) => {
+    // Must register init script BEFORE navigation so it applies to app boot.
     await setLocalStorageSetItemToFail(page);
     await gotoApp(page);
 
@@ -86,8 +98,8 @@ test.describe('EPMCDMETST-83634 – persistence warning banner + multi-tab sync'
 
     await addTask(pageA, 'MultiTab Task');
 
-    // Page B should receive the update via storage event.
-    await expect(pageB.getByText('MultiTab Task', { exact: true })).toBeVisible();
+    // Page B should receive the update via storage event (async render).
+    await waitForTaskVisible(pageB, 'MultiTab Task');
 
     await context.close();
   });
@@ -108,8 +120,7 @@ test.describe('EPMCDMETST-83634 – persistence warning banner + multi-tab sync'
     const uiA = locators(pageA);
     await uiA.filter.selectOption('Completed');
 
-    const uiB = locators(pageB);
-    await expect(uiB.filter).toHaveValue('Completed');
+    await waitForFilterValue(pageB, 'Completed');
 
     await context.close();
   });
@@ -123,7 +134,7 @@ test.describe('EPMCDMETST-83634 – persistence warning banner + multi-tab sync'
     await gotoApp(pageB);
 
     await addTask(pageA, 'Delete Me');
-    await expect(pageB.getByText('Delete Me', { exact: true })).toBeVisible();
+    await waitForTaskVisible(pageB, 'Delete Me');
 
     // In page B, start delete confirmation.
     await pageB.getByRole('button', { name: 'Delete Delete Me' }).click();
