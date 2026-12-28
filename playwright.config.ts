@@ -5,7 +5,7 @@ export default defineConfig({
   testMatch: '**/*.spec.ts',
   reporter: 'list',
   use: {
-    baseURL: process.env.APP_URL || 'http://localhost:3000',
+    baseURL: process.env.APP_URL ?? 'http://localhost:3000',
     trace: 'on-first-retry',
   },
 });
