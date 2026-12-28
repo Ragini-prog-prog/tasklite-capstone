@@ -4,6 +4,8 @@ TaskLite is a lightweight, single-page task tracker built with vanilla JavaScrip
 
 Repository: https://github.com/Ragini-prog-prog/tasklite-capstone
 
+> Epic **EPMCDMETST-83634** scope delivered: **persistence warning banner** (when `localStorage` is unavailable) and **multi-tab synchronization** (via the browser `storage` event).
+
 ---
 
 ## Table of Contents
@@ -80,9 +82,11 @@ There is nothing to install or build.
 
 Open `index.html` in your browser.
 
-**Option 2: serve it locally (recommended)**
+> Note: Some browsers restrict `localStorage` (and/or multi-tab `storage` events) when opening a page via `file://`. If you want the most reliable persistence behavior and to validate multi-tab synchronization, use Option 2.
 
-Serving over HTTP gives the most consistent `localStorage` behavior across browsers (and is recommended when testing multi-tab sync).
+**Option 2: serve it locally over HTTP (recommended)**
+
+Serving over HTTP gives the most consistent `localStorage` behavior across browsers, and is recommended when testing multi-tab sync and persistence.
 
 ```bash
 # Node.js (no install needed)
@@ -92,7 +96,7 @@ npx --yes http-server . -p 8080
 python -m http.server 8080
 ```
 
-Then open http://localhost:8080/.
+Then open http://localhost:8080/ (in one or more tabs to test multi-tab sync).
 
 ---
 
@@ -156,11 +160,13 @@ IDs come from `crypto.randomUUID()`. Where that is unavailable, a time-plus-rand
 
 ## Testing
 
-The automated suite uses **pytest** and **Playwright for Python**. Scenarios are described in `tests/task_lite.feature`, and each one is implemented in `tests/test_task_lite.py` with a reference to its JIRA story and acceptance criteria. The tests open `index.html` through `file://`, so no server is needed. They assert on DOM, text and class names, so they don't depend on the Tailwind CDN being reachable.
+The automated suite uses **pytest** and **Playwright for Python**. Scenarios are described in `tests/task_lite.feature` (Gherkin), and each one is implemented in `tests/test_task_lite.py` with a reference to its JIRA story and acceptance criteria. The tests load `index.html` and assert on DOM, text and class names, so they don't depend on the Tailwind CDN being reachable.
 
 Notes:
 
-- **Multi-tab synchronization testing** requires tabs/windows to be on the **same origin** (the browser `storage` event is origin-scoped). For the most reliable multi-tab validation, serve the app over HTTP (for example `http://localhost:8080`) and open two tabs to the same URL.
+- **Gherkin alignment:** `tests/task_lite.feature` is the scenario source of truth; `tests/test_task_lite.py` contains the Playwright implementations for those scenarios.
+- **Multi-tab synchronization** relies on the browser `storage` event, which is **origin-scoped**. For the most reliable multi-tab validation, serve the app over HTTP (for example `http://localhost:8080`) and open two tabs to the same URL.
+- **`file://` vs HTTP:** depending on browser security policies, multi-tab sync may not behave consistently when opened via `file://`.
 - The suite includes coverage for the **blocked `localStorage`** scenario (persistence warning / in-memory fallback behavior).
 
 ### Setup
@@ -197,7 +203,9 @@ Markers are defined in `pytest.ini`: `tasklite` (UI tests) and `smoke` (quick cr
 ├── IMPLEMENTATION_PLAN.md           # Implementation plan
 ├── DESIGN_SPEC.md                   # Wireframes, DOM spec, data flow, edge cases
 ├── CODE_REVIEW_REPORT.md            # Code review findings
-└── DEPLOYMENT_VERIFICATION_LOG.md   # Local deployment checks
+├── DEPLOYMENT_VERIFICATION_LOG.md   # Local deployment checks
+├── RELEASE_NOTES.md                 # Versioned summary of changes and enhancements delivered
+└── CONFLUENCE_SUMMARY.md            # High-level project summary for stakeholders (Confluence-style)
 ```
 
 ---
@@ -211,7 +219,7 @@ Markers are defined in `pytest.ini`: `tasklite` (UI tests) and `smoke` (quick cr
 | [DESIGN_SPEC.md](./DESIGN_SPEC.md) | Wireframes, component and DOM specification, data flow, empty-state rules, accessibility and edge cases |
 | [CODE_REVIEW_REPORT.md](./CODE_REVIEW_REPORT.md) | Review of the implementation |
 | [DEPLOYMENT_VERIFICATION_LOG.md](./DEPLOYMENT_VERIFICATION_LOG.md) | Results of the local deployment verification |
-| [RELEASE_NOTES.md](./RELEASE_NOTES.md) | Versioned summary of changes and enhancements delivered |
+| [RELEASE_NOTES.md](./RELEASE_NOTES.md) | Versioned summary of changes and enhancements delivered (includes Epic **EPMCDMETST-83634** scope) |
 | [CONFLUENCE_SUMMARY.md](./CONFLUENCE_SUMMARY.md) | High-level project summary for stakeholder documentation (Confluence-style) |
 
 ### Delivered scope
