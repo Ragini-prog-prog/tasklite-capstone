@@ -35,6 +35,23 @@ Repository: https://github.com/Ragini-prog-prog/tasklite-capstone
 | **XSS-safe rendering** | All user text is rendered with `textContent`, never `innerHTML`. |
 | **Resilient storage** | If `localStorage` is blocked, the app keeps working in memory. Stored data is validated and repaired on load. |
 
+### Epic EPMCDMETST-83634 Enhancements (Persistence Warning + Multi-tab Sync)
+
+The following enhancements were delivered under Epic **EPMCDMETST-83634**:
+
+- **Persistence warning banner (localStorage unavailable)**
+  - If the browser blocks or throws on `localStorage` access (for example, privacy mode, blocked storage, or strict settings), the app continues to function using in-memory state.
+  - A visible warning banner is shown to make it explicit that changes will **not** persist after refresh/close while storage is unavailable.
+  - If storage becomes available again, the banner is removed and persistence resumes.
+
+- **Multi-tab synchronization**
+  - When `localStorage` is available, updates made in one tab (add / delete / status change / filter change) are reflected in other open tabs of the same app via the browser `storage` event.
+  - This keeps the task list and selected filter consistent across tabs without any backend.
+
+- **Recommendation for multi-tab testing**
+  - For the most reliable multi-tab behavior, serve the app over HTTP (see [Run the app](#run-the-app)) and open two tabs to the same origin.
+  - Multi-tab sync may not behave consistently when opening the file directly via `file://`, depending on browser security policies.
+
 ---
 
 ## Tech Stack
@@ -65,7 +82,7 @@ Open `index.html` in your browser.
 
 **Option 2: serve it locally (recommended)**
 
-Serving over HTTP gives the most consistent `localStorage` behavior across browsers.
+Serving over HTTP gives the most consistent `localStorage` behavior across browsers (and is recommended when testing multi-tab sync).
 
 ```bash
 # Node.js (no install needed)
@@ -141,6 +158,11 @@ IDs come from `crypto.randomUUID()`. Where that is unavailable, a time-plus-rand
 
 The automated suite uses **pytest** and **Playwright for Python**. Scenarios are described in `tests/task_lite.feature`, and each one is implemented in `tests/test_task_lite.py` with a reference to its JIRA story and acceptance criteria. The tests open `index.html` through `file://`, so no server is needed. They assert on DOM, text and class names, so they don't depend on the Tailwind CDN being reachable.
 
+Notes:
+
+- **Multi-tab synchronization testing** requires tabs/windows to be on the **same origin** (the browser `storage` event is origin-scoped). For the most reliable multi-tab validation, serve the app over HTTP (for example `http://localhost:8080`) and open two tabs to the same URL.
+- The suite includes coverage for the **blocked `localStorage`** scenario (persistence warning / in-memory fallback behavior).
+
 ### Setup
 
 ```bash
@@ -189,6 +211,8 @@ Markers are defined in `pytest.ini`: `tasklite` (UI tests) and `smoke` (quick cr
 | [DESIGN_SPEC.md](./DESIGN_SPEC.md) | Wireframes, component and DOM specification, data flow, empty-state rules, accessibility and edge cases |
 | [CODE_REVIEW_REPORT.md](./CODE_REVIEW_REPORT.md) | Review of the implementation |
 | [DEPLOYMENT_VERIFICATION_LOG.md](./DEPLOYMENT_VERIFICATION_LOG.md) | Results of the local deployment verification |
+| [RELEASE_NOTES.md](./RELEASE_NOTES.md) | Versioned summary of changes and enhancements delivered |
+| [CONFLUENCE_SUMMARY.md](./CONFLUENCE_SUMMARY.md) | High-level project summary for stakeholder documentation (Confluence-style) |
 
 ### Delivered scope
 
