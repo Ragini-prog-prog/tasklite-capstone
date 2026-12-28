@@ -161,7 +161,7 @@ test.describe('EPMCDMETST-83634 – persistence warning banner + multi-tab sync'
     await expect(pageB.getByText('Delete "Delete Me"?', { exact: true })).toBeHidden();
 
     // And B should show empty state.
-    await expect(pageB.getByText('No tasks yet', { exact: true })).toBeVisible();
+    await expect(pageB.locator('#empty-message')).toHaveText('No tasks yet. Add one above!');
 
     await context.close();
   });
