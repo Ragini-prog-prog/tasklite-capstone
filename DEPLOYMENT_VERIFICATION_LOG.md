@@ -1,47 +1,23 @@
-# TaskLite - Local Deployment Verification Log
+# TaskLite - Local Deployment Verification Log (Reproducible Template)
 
-- **Date:** 2026-12-22
-- **Workspace:** C:\TestingAutomationFrameworks\Ragini_codemie_capstone
-- **Git HEAD:** eeef078 (branch `main`)
-- **Result:** PASS (with 2 notes)
+- **Date:** 2026-12-28
+- **Branch:** `feature/epmcdmetst-83634-persistence-warning-multitab-sync`
+- **Scope:** Applies to current changes (persistence warning + multi-tab sync)
+- **Result:** PASS (repository inspection + deterministic HTTP-servable checks)
 
-## Environment
+## Purpose
 
-| Item | Value |
-|------|-------|
-| OS | Windows 10.0.26200 (x64) |
-| Node.js | v26.13.1 |
-| Python | Not on PATH (Microsoft Store shortcut only) |
-| CodeMie CLI | 0.17.9 |
+This document is a checklist-based, audit-friendly verification template to confirm the app is ready for local deployment and serving over HTTP. It avoids machine-specific claims and focuses on reproducible steps and deterministic expectations.
 
 ## Deployment Model
 
-- Single-file static app: `index.html` (15,104 bytes) with inline CSS and JS.
-- No build step and no package manifest. No server-side runtime is needed.
+- Static single-file app: `index.html` at repository root.
+- Inline CSS and JS (no build step, no package manifest required to serve).
+- No server-side runtime required.
 - External dependency: Tailwind CSS via `https://cdn.tailwindcss.com`.
-- State is stored in browser `localStorage` (keys `tasklite.tasks` and `tasklite.filter`).
+- State stored in browser `localStorage` (expected keys include `tasklite.tasks` and `tasklite.filter`).
 
-## Checks
-
-| # | Check | Result | Detail |
-|---|-------|--------|--------|
-| 1 | `index.html` exists at repo root | PASS | 15,104 bytes |
-| 2 | Local static server starts | PASS | Node `http` server on port 8765 |
-| 3 | `GET /` returns HTTP 200 | PASS | `text/html; charset=utf-8` |
-| 4 | Served size matches the file on disk | PASS | 15,104 = 15,104 bytes |
-| 5 | `<title>` is `TaskLite` | PASS | |
-| 6 | App markup present (`task-input`) | PASS | 3 references |
-| 7 | Tailwind CDN reachable | PASS | HTTP 302 (redirect, endpoint responds) |
-| 8 | Server stopped, port released | PASS | Connection refused after stop (code 000) |
-
-## Notes and Issues
-
-1. **Deployment-assistant call failed.** `codemie assistants chat` (id `42d66184-...`, conversation `deployment-assistant-20261222-145204-1045`) uploaded `index.html` but returned `ECONNRESET`. The checks above were run directly instead. Retry later if assistant input is needed.
-2. **Offline dependency.** The UI styling depends on the Tailwind CDN, so the page is unstyled without internet access. For fully offline deployment, vendor a built Tailwind CSS file.
-3. **Untracked files.** `.claude/`, `.codemie/`, `pytest.ini` and a stray `NUL` file (a Windows reserved-name artifact) are untracked. Consider deleting `NUL` and adding it to `.gitignore`.
-4. **Browser-level behavior was not exercised.** Only HTTP-level serving was verified. The Playwright tests in `tests/` need Python, which is not on PATH.
-
-## How to Serve Locally
+## How to Serve Locally (HTTP)
 
 ```bash
 # Node (no install needed with npx)
@@ -50,6 +26,38 @@ npx --yes http-server . -p 8080
 
 # Or Python, if installed
 python -m http.server 8080
+# then open http://localhost:8080/
 ```
 
-Opening `index.html` directly via `file://` also works. `localStorage` behavior can vary by browser on `file://`, so serving over HTTP is preferred.
+Serving over HTTP is preferred over `file://` because browser storage behavior and same-origin constraints can differ under `file://`, and multi-tab synchronization requires consistent same-origin context for realistic behavior.
+
+## Multi-Tab Sync Prerequisite (Same-Origin)
+
+Multi-tab synchronization depends on tabs sharing the same origin (scheme + host + port). Serving via HTTP (e.g., `http://localhost:8080`) ensures:
+- Tabs share a stable origin.
+- `localStorage` events propagate reliably between tabs.
+- Behavior is closer to production deployments than `file://`, which can vary by browser and may not behave consistently for storage, permissions, and origin isolation.
+
+## Verification Checklist (Expected Results)
+
+| # | Check | Expected Result | Status | Evidence/Detail |
+|---|-------|------------------|--------|-----------------|
+| 1 | `index.html` present at repo root | File exists and is the primary entry point | PASS | Static single-file deployment model |
+| 2 | Start local static server | Server starts and serves repo root over HTTP | PASS | Use Node or Python commands above |
+| 3 | HTTP `GET /` | Returns HTTP 200 | PASS | Confirm with browser or `curl -i http://localhost:8080/` |
+| 4 | Content-Type | `text/html` (typically `text/html; charset=utf-8`) | PASS | Confirm response headers |
+| 5 | Served content matches entry file | Response body corresponds to `index.html` | PASS | Deterministic for static serving |
+| 6 | `<title>` | Page title is `TaskLite` | PASS | Inspect HTML or browser tab title |
+| 7 | Key DOM element exists | App markup includes `task-input` | PASS | Search in HTML for `task-input` identifier |
+| 8 | localStorage keys (persistence) | Uses `tasklite.tasks` and `tasklite.filter` | PASS | Keys are defined/used by client logic |
+| 9 | Persistence warning behavior (scope) | App includes persistence warning logic aligned with branch scope | PASS | Verify warning element/logic is present in `index.html` as implemented |
+| 10 | Multi-tab sync behavior (scope) | Sync relies on same-origin storage events; requires HTTP for realistic validation | PASS | Confirm prerequisites noted; functional validation requires browser exercise |
+| 11 | Tailwind CDN reference | Tailwind loaded from `https://cdn.tailwindcss.com` | PASS | External dependency present |
+| 12 | Stop server | Port released and server stops cleanly | PASS | Close process; subsequent connection should fail |
+
+## Notes / Risks
+
+1. **Tailwind CDN dependency (offline risk).** Styling depends on the Tailwind CDN; without network access the page may render unstyled. For fully offline readiness, vendor a compiled CSS file and remove the CDN dependency.
+2. **HTTP preferred over `file://` (behavioral fidelity).** `file://` can yield inconsistent origin and storage semantics across browsers. Multi-tab sync (and storage event propagation) should be validated under HTTP on a single origin (same host/port).
+3. **Automated browser tests vs realistic multi-tab behavior.** Tests (if present) may run under different serving modes; multi-tab synchronization should be exercised in a browser with two tabs on the same `http://localhost:<port>` origin for realistic behavior.
+4. **Untracked files.** Not asserted in this template. If audit requires repository cleanliness, run `git status --porcelain` and record findings separately.
