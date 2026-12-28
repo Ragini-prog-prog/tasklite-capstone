@@ -323,3 +323,62 @@ Feature: TaskLite - task management, deletion and status filtering
     And I add the task "Buy milk"
     Then the task list contains "Buy milk" with status "Open"
     And the selected filter is "All"
+
+  # ---------------------------------------------------------------
+  # EPIC TL-40: Persistence warnings and multi-tab synchronization
+  # ---------------------------------------------------------------
+
+  @persistence @negative @banner
+  Scenario: A persistence warning banner appears when localStorage write fails and the app remains usable
+    Given localStorage writes fail
+    When I add the task "Buy milk"
+    Then a persistence warning banner is shown
+    And the task list contains "Buy milk" with status "Open"
+    When I add the task "Pay rent"
+    Then the task list contains "Pay rent" with status "Open"
+    And the persistence warning banner is still shown
+
+  @persistence @negative @banner
+  Scenario: The persistence warning banner clears when persistence recovers on a subsequent save
+    Given localStorage writes fail
+    When I add the task "Buy milk"
+    Then a persistence warning banner is shown
+    Given localStorage writes succeed
+    When I add the task "Pay rent"
+    Then the persistence warning banner is hidden
+    And the stored data contains "Pay rent" with status "Open"
+
+  @persistence @multitab
+  Scenario: Tasks sync across tabs via the storage event
+    Given I have TaskLite open in two tabs
+    And the following tasks exist in tab 1:
+      | name     | status |
+      | Buy milk | Open   |
+    When tab 1 adds the task "Pay rent"
+    Then tab 2 shows the task list contains "Pay rent" with status "Open"
+    And tab 2 shows the task list contains "Buy milk" with status "Open"
+
+  @filter @persistence @multitab
+  Scenario: The selected filter syncs across tabs via the storage event
+    Given I have TaskLite open in two tabs
+    And the following tasks exist in tab 1:
+      | name     | status |
+      | Buy milk | Open   |
+      | Walk dog | Done   |
+    When tab 1 selects the "Done" filter
+    Then tab 2 shows the selected filter is "Done"
+    And tab 2 shows the visible tasks are "Walk dog"
+
+  @deletion @multitab @keyboard
+  Scenario: Confirm-delete UI resets if the task is deleted in another tab while the prompt is open
+    Given I have TaskLite open in two tabs
+    And the following tasks exist in tab 1:
+      | name     | status |
+      | Buy milk | Open   |
+    And tab 2 is showing the task list contains "Buy milk" with status "Open"
+    When tab 2 clicks Delete on "Buy milk"
+    Then tab 2 shows a confirmation prompt reads 'Delete "Buy milk"?'
+    When tab 1 deletes the task "Buy milk"
+    Then tab 2 shows the confirmation prompt is not shown
+    And tab 2 shows the task list does not contain "Buy milk"
+    And tab 2 shows the empty message is "No tasks yet. Add one above!"
