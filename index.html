@@ -12,7 +12,15 @@
 </head>
 <body class="bg-slate-100 min-h-screen text-slate-800">
   <main class="max-w-2xl mx-auto px-4 py-10">
-    <h1 class="text-3xl font-bold text-indigo-600 mb-6">TaskLite</h1>
+    <h1 class="text-3xl font-bold text-indigo-600 mb-2">TaskLite</h1>
+
+    <!-- Persistence warning banner (hidden by default) -->
+    <div
+      id="persistence-warning"
+      role="status"
+      aria-live="polite"
+      class="hidden mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+    ></div>
 
     <!-- Task entry form -->
     <div class="flex flex-col sm:flex-row gap-2 mb-6">
@@ -85,11 +93,15 @@
     const MSG_NO_TASKS = 'No tasks yet. Add one above!';
     const MSG_NO_MATCH = 'No tasks match this filter.';
 
+    const PERSISTENCE_WARNING_MESSAGE =
+      'Warning: Changes may not be saved because storage is unavailable (for example, private browsing, blocked cookies, or quota limits).';
+
     const input = document.getElementById('task-input');
     const addButton = document.getElementById('add-button');
     const filterSelect = document.getElementById('status-filter');
     const tbody = document.getElementById('task-body');
     const emptyMessage = document.getElementById('empty-message');
+    const persistenceWarning = document.getElementById('persistence-warning');
 
     // ---------------------------------------------------------------
     // Helpers
@@ -102,6 +114,33 @@
       return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
     }
 
+    function safeParseJSON(value, fallback) {
+      try {
+        return JSON.parse(value);
+      } catch (error) {
+        return fallback;
+      }
+    }
+
+    // ---------------------------------------------------------------
+    // Persistence warning banner state
+    // ---------------------------------------------------------------
+    let isPersistenceBroken = false;
+
+    function showPersistenceWarning() {
+      if (!persistenceWarning) return;
+      if (!isPersistenceBroken) isPersistenceBroken = true;
+      persistenceWarning.textContent = PERSISTENCE_WARNING_MESSAGE; // XSS-safe
+      persistenceWarning.classList.remove('hidden');
+    }
+
+    function hidePersistenceWarning() {
+      if (!persistenceWarning) return;
+      if (isPersistenceBroken) isPersistenceBroken = false;
+      persistenceWarning.textContent = '';
+      persistenceWarning.classList.add('hidden');
+    }
+
     // ---------------------------------------------------------------
     // Persistence (storage can be blocked; the in-memory state keeps the app working)
     // ---------------------------------------------------------------
@@ -109,7 +148,7 @@
     function loadTasks() {
       let raw;
       try {
-        raw = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        raw = safeParseJSON(localStorage.getItem(STORAGE_KEY), null);
       } catch (error) {
         return [];
       }
@@ -153,8 +192,12 @@
     function saveTasks(list) {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        hidePersistenceWarning();
+        return true;
       } catch (error) {
         console.warn('Could not save tasks to localStorage:', error);
+        showPersistenceWarning();
+        return false;
       }
     }
 
@@ -171,8 +214,12 @@
     function saveFilter(value) {
       try {
         localStorage.setItem(FILTER_KEY, value);
+        hidePersistenceWarning();
+        return true;
       } catch (error) {
         console.warn('Could not save filter to localStorage:', error);
+        showPersistenceWarning();
+        return false;
       }
     }
 
@@ -280,6 +327,11 @@
 
     // Rebuild the table from the visible tasks and update the empty state
     function render() {
+      // Hardening: exit confirm mode if the pending task no longer exists
+      if (pendingDeleteId !== null && !tasks.some((t) => t.id === pendingDeleteId)) {
+        pendingDeleteId = null;
+      }
+
       const visible = getVisibleTasks();
       tbody.textContent = '';
 
@@ -374,6 +426,25 @@
       saveFilter(currentFilter);
       render();
     }
+
+    // ---------------------------------------------------------------
+    // Multi-tab sync via storage events
+    // ---------------------------------------------------------------
+    window.addEventListener('storage', (event) => {
+      if (!event) return;
+      if (event.key !== STORAGE_KEY && event.key !== FILTER_KEY) return;
+
+      if (event.key === STORAGE_KEY) {
+        tasks = loadTasks();
+        pendingDeleteId = null; // exit confirm mode when data changes under us
+        render();
+      } else if (event.key === FILTER_KEY) {
+        currentFilter = loadFilter();
+        filterSelect.value = currentFilter;
+        pendingDeleteId = null; // exit confirm mode when view changes under us
+        render();
+      }
+    });
 
     // ---------------------------------------------------------------
     // Event wiring
